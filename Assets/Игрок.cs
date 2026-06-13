@@ -1,25 +1,26 @@
 using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
 using System.Collections;
 using System.Collections.Generic;
 
 public class UltraKillRealistic : MonoBehaviour
 {
-    [Header("=== 袛袙袠袞袝袧袠袝 ===")]
+    [Header("=== ДВИЖЕНИЕ ===")]
     public float walkSpeed = 15f;
     public float sprintSpeed = 50f;
     public float airControl = 0.98f;
-    public bool canSprintInAir = true;
+    public bool canSprintInAir = false;
 
-    [Header("=== 袩袪蝎袞袣袠 ===")]
+    [Header("=== ПРЫЖКИ ===")]
     public float jumpForce = 25f;
     public float coyoteTime = 0.18f;
     public float jumpBuffer = 0.15f;
     public int maxAirJumps = 3;
-    public float jumpCooldown = 1.2f;
     public float gravityScale = 3.8f;
-    public float jumpPeakMultiplier = 0.8f;
+    public float jumpCooldown = 1.2f;
 
-    [Header("=== 袨孝孝袗袥袣袠袙袗袧袠袝 袨孝 小孝袝袧 ===")]
+    [Header("=== ОТТАЛКИВАНИЕ ОТ СТЕН ===")]
     public bool enableWallJump = true;
     public float wallJumpForce = 35f;
     public float wallJumpUpForce = 22f;
@@ -28,23 +29,22 @@ public class UltraKillRealistic : MonoBehaviour
     public float wallJumpCooldown = 0.2f;
     public LayerMask wallLayer = ~0;
 
-    [Header("=== 袛协楔 ===")]
-    public float dashForce = 75f;
-    public float dashDuration = 0.18f;
-    public float dashCooldown = 0.4f;
+    [Header("=== ДЭШ ===")]
+    public float dashForce = 85f;
+    public float dashDuration = 0.2f;
+    public float dashCooldown = 0.45f;
     public bool canDashInAir = true;
     public int maxDashes = 3;
     public float dashResetDelay = 0.2f;
-    public GameObject dashTrailPrefab;
-    public Color dashColor = Color.cyan;
+    public float dashAirControl = 0.5f;
 
-    [Header("=== 小袥袗袡袛 ===")]
+    [Header("=== СЛАЙД ===")]
     public bool enableSlide = true;
     public float slideForce = 55f;
     public float slideDuration = 0.35f;
     public float slideCooldown = 0.4f;
 
-    [Header("=== 袣袗袦袝袪袗 ===")]
+    [Header("=== КАМЕРА ===")]
     public Camera playerCamera;
     public float mouseSensitivity = 3.2f;
     public bool invertY = false;
@@ -57,7 +57,7 @@ public class UltraKillRealistic : MonoBehaviour
     public float slideTiltAmount = 10f;
     public float airTiltAmount = 3f;
 
-    [Header("=== 协肖肖袝袣孝蝎 ===")]
+    [Header("=== ЭФФЕКТЫ ===")]
     public float sprintFOVSpeed = 15f;
     public float sprintBobSpeed = 20f;
     public float sprintBobAmount = 0.1f;
@@ -66,6 +66,14 @@ public class UltraKillRealistic : MonoBehaviour
     public float dashFOVMultiplier = 1.6f;
     public float slideFOVMultiplier = 1.3f;
 
+    [Header("=== ЗДОРОВЬЕ ===")]
+    public int maxHealth = 100;
+    public int currentHealth;
+    public float invincibilityTime = 1f;
+    public Slider healthSlider;
+    public TextMeshProUGUI healthTextPro;
+    public Color healthColor = Color.red;
+
     private Rigidbody rb;
     private Vector3 moveInput;
     private bool isGrounded;
@@ -73,6 +81,7 @@ public class UltraKillRealistic : MonoBehaviour
     private float coyoteTimer;
     private float jumpBufferTimer;
     private float lastJumpTime;
+    private bool hasJumpedThisFrame;
     
     private float xRotation;
     private float defaultFOV;
@@ -85,9 +94,7 @@ public class UltraKillRealistic : MonoBehaviour
     private Vector3 dashDir;
     private int dashesLeft;
     private float lastDashTime;
-    private TrailRenderer dashTrail;
-    private GameObject currentTrail;
-    private ParticleSystem dashParticles;
+    private bool isDashingAirborne;
     
     private float currentSpeed;
     private float bobTimer;
@@ -98,6 +105,7 @@ public class UltraKillRealistic : MonoBehaviour
     private float slideTimer;
     private float slideCooldownTimer;
     private bool isSliding;
+    private bool canJumpAfterDash = true;
 
     private bool isTouchingWall;
     private bool isWallSliding;
@@ -111,9 +119,10 @@ public class UltraKillRealistic : MonoBehaviour
     private float[] styleRank = new float[5];
     private float styleMultiplier = 1f;
     private float styleTimer;
-    private int killCount;
-    private float lastDamageTime;
     private float speedFrenzyTimer;
+    private bool isJumping;
+    private float invincibilityTimerHealth;
+    private bool isDead;
 
     void Start()
     {
@@ -129,6 +138,23 @@ public class UltraKillRealistic : MonoBehaviour
         dashesLeft = maxDashes;
         lastJumpTime = -jumpCooldown;
         originalCameraPos = playerCamera.transform.localPosition;
+        currentHealth = maxHealth;
+        invincibilityTimerHealth = 0f;
+        isDead = false;
+        
+        if (healthSlider != null)
+        {
+            healthSlider.maxValue = maxHealth;
+            healthSlider.value = currentHealth;
+            if (healthSlider.fillRect != null && healthSlider.fillRect.GetComponent<Image>() != null)
+                healthSlider.fillRect.GetComponent<Image>().color = healthColor;
+        }
+        
+        if (healthTextPro != null)
+        {
+            healthTextPro.text = $"{currentHealth}/{maxHealth}";
+            healthTextPro.color = healthColor;
+        }
         
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
@@ -136,11 +162,18 @@ public class UltraKillRealistic : MonoBehaviour
 
     void Update()
     {
+        if (isDead) return;
+        
         CameraMovement();
         InputHandler();
         UpdateTimers();
         CheckWalls();
         UpdateStyleSystem();
+        
+        if (invincibilityTimerHealth > 0)
+        {
+            invincibilityTimerHealth -= Time.deltaTime;
+        }
         
         currentSpeed = rb.velocity.magnitude;
         
@@ -153,11 +186,11 @@ public class UltraKillRealistic : MonoBehaviour
         }
         
         if (canSprintInAir)
-            isSprinting = Input.GetKey(KeyCode.LeftShift) && !isSliding;
+            isSprinting = Input.GetKey(KeyCode.LeftShift) && !isSliding && !isJumping;
         else
-            isSprinting = Input.GetKey(KeyCode.LeftShift) && isGrounded && !isSliding;
+            isSprinting = Input.GetKey(KeyCode.LeftShift) && isGrounded && !isSliding && !isJumping;
         
-        if (currentSpeed > sprintSpeed * 0.8f)
+        if (currentSpeed > sprintSpeed * 0.8f && isSprinting)
         {
             speedFrenzyTimer += Time.deltaTime;
             if (speedFrenzyTimer > 0.5f)
@@ -167,17 +200,70 @@ public class UltraKillRealistic : MonoBehaviour
         {
             speedFrenzyTimer = Mathf.Max(0, speedFrenzyTimer - Time.deltaTime);
         }
+        
+        if (isGrounded && rb.velocity.y <= 0.1f)
+        {
+            isJumping = false;
+        }
+    }
+
+    public void TakeDamage(int damage)
+    {
+        if (invincibilityTimerHealth > 0) return;
+        if (isDead) return;
+
+        currentHealth -= damage;
+        invincibilityTimerHealth = invincibilityTime;
+
+        if (healthSlider != null)
+        {
+            healthSlider.value = currentHealth;
+        }
+        
+        if (healthTextPro != null)
+        {
+            healthTextPro.text = $"{currentHealth}/{maxHealth}";
+        }
+
+        Debug.Log($"❤️ ПОЛУЧЕН УРОН: {damage} | HP: {currentHealth}/{maxHealth} ❤️");
+
+        if (currentHealth <= 0)
+        {
+            currentHealth = 0;
+            Die();
+        }
+    }
+
+    void Die()
+    {
+        isDead = true;
+        Debug.Log("💀 ИГРОК УМЕР! 💀");
     }
 
     void FixedUpdate()
     {
+        if (isDead) return;
+        
+        bool wasGrounded = isGrounded;
         GroundCheck();
+        
+        if (isGrounded && !wasGrounded && !hasJumpedThisFrame)
+        {
+            airJumpsLeft = maxAirJumps;
+            dashesLeft = maxDashes;
+            lastLandTime = Time.time;
+            AddStylePoints(8);
+            isJumping = false;
+        }
+        
         Movement();
         WallSlide();
         SlideMovement();
         
         if (isDashing)
             DashMovement();
+        
+        hasJumpedThisFrame = false;
     }
 
     void UpdateStyleSystem()
@@ -260,7 +346,7 @@ public class UltraKillRealistic : MonoBehaviour
         
         isWallSliding = false;
         
-        if (isTouchingWall && !isGrounded && rb.velocity.y < -1f)
+        if (isTouchingWall && !isGrounded && rb.velocity.y < -1f && !isJumping)
         {
             Vector3 moveDir = (transform.right * moveInput.x + transform.forward * moveInput.z).normalized;
             float dotProduct = Vector3.Dot(moveDir, -wallNormal);
@@ -269,9 +355,6 @@ public class UltraKillRealistic : MonoBehaviour
             {
                 isWallSliding = true;
                 rb.velocity = new Vector3(rb.velocity.x, -wallSlideSpeed, rb.velocity.z);
-                
-                if (Input.GetKeyDown(KeyCode.Space))
-                    AddStylePoints(30);
             }
         }
     }
@@ -312,7 +395,7 @@ public class UltraKillRealistic : MonoBehaviour
             targetFOV = defaultFOV + fovIncrease * dashFOVMultiplier;
         else if (isSliding)
             targetFOV = defaultFOV + fovIncrease * slideFOVMultiplier;
-        else if (isSprinting)
+        else if (isSprinting && isGrounded)
             targetFOV = defaultFOV + fovIncrease;
         else if (!isGrounded)
             targetFOV = defaultFOV + fovIncrease * 0.4f;
@@ -320,7 +403,7 @@ public class UltraKillRealistic : MonoBehaviour
         currentFOV = Mathf.Lerp(currentFOV, targetFOV, Time.deltaTime * sprintFOVSpeed);
         playerCamera.fieldOfView = currentFOV;
         
-        if (isGrounded && !isDashing && !isSliding && moveInput.magnitude > 0.1f)
+        if (isGrounded && !isDashing && !isSliding && moveInput.magnitude > 0.1f && !isJumping)
         {
             float bobSpeed = isSprinting ? sprintBobSpeed : walkBobSpeed;
             float bobAmount = isSprinting ? sprintBobAmount : walkBobAmount;
@@ -350,12 +433,7 @@ public class UltraKillRealistic : MonoBehaviour
         {
             targetTilt = horizontalInput * slideTiltAmount;
         }
-        else if (isWallSliding)
-        {
-            float wallSide = hasWallLeft ? 1f : (hasWallRight ? -1f : 0f);
-            targetTilt = wallSide * wallTiltAmount;
-        }
-        else if (isSprinting)
+        else if (isSprinting && isGrounded)
         {
             targetTilt = -horizontalInput * cameraTiltAmount * sprintTiltMultiplier;
         }
@@ -363,7 +441,7 @@ public class UltraKillRealistic : MonoBehaviour
         {
             targetTilt = -horizontalInput * airTiltAmount * 0.5f;
         }
-        else if (Mathf.Abs(horizontalInput) > 0.1f)
+        else if (Mathf.Abs(horizontalInput) > 0.1f && isGrounded)
         {
             targetTilt = -horizontalInput * cameraTiltAmount * 0.5f;
         }
@@ -387,27 +465,33 @@ public class UltraKillRealistic : MonoBehaviour
         
         if (jumpBufferTimer > 0 && canJumpNow && !isDashing && wallJumpCooldownTimer <= 0)
         {
-            if (isGrounded)
+            if (isGrounded && !isJumping)
             {
                 Jump(Vector3.up);
                 jumpBufferTimer = 0;
                 airJumpsLeft = maxAirJumps;
                 AddStylePoints(15);
+                hasJumpedThisFrame = true;
+                isJumping = true;
             }
-            else if (isWallSliding)
+            else if (isWallSliding && enableWallJump)
             {
                 WallJump();
                 jumpBufferTimer = 0;
                 wallJumpCooldownTimer = wallJumpCooldown;
                 airJumpsLeft = maxAirJumps;
                 AddStylePoints(35);
+                hasJumpedThisFrame = true;
+                isJumping = true;
             }
-            else if (airJumpsLeft > 0)
+            else if (airJumpsLeft > 0 && !isGrounded)
             {
                 Jump(Vector3.up);
                 jumpBufferTimer = 0;
                 airJumpsLeft--;
                 AddStylePoints(10);
+                hasJumpedThisFrame = true;
+                isJumping = true;
             }
         }
         
@@ -417,7 +501,7 @@ public class UltraKillRealistic : MonoBehaviour
             AddStylePoints(25);
         }
         
-        if (enableSlide && Input.GetKeyDown(KeyCode.LeftControl) && !isSliding && slideCooldownTimer <= 0 && isGrounded && currentSpeed > walkSpeed)
+        if (enableSlide && Input.GetKeyDown(KeyCode.LeftControl) && !isSliding && slideCooldownTimer <= 0 && isGrounded && currentSpeed > walkSpeed && !isJumping)
         {
             StartSlide();
             AddStylePoints(20);
@@ -426,26 +510,12 @@ public class UltraKillRealistic : MonoBehaviour
 
     void GroundCheck()
     {
-        bool wasGrounded = isGrounded;
         isGrounded = false;
         
         RaycastHit hit;
         if (Physics.SphereCast(transform.position, 0.5f, Vector3.down, out hit, 0.3f))
         {
             isGrounded = true;
-        }
-        
-        if (isGrounded && !wasGrounded)
-        {
-            airJumpsLeft = maxAirJumps;
-            coyoteTimer = coyoteTime;
-            dashesLeft = maxDashes;
-            lastLandTime = Time.time;
-            AddStylePoints(8);
-            
-            float landSpeed = rb.velocity.magnitude;
-            if (landSpeed > sprintSpeed * 0.7f)
-                AddStylePoints(15);
         }
         
         if (!isGrounded)
@@ -458,7 +528,7 @@ public class UltraKillRealistic : MonoBehaviour
     {
         if (isDashing || isSliding) return;
         
-        if (isSprinting)
+        if (isSprinting && isGrounded)
             currentMoveSpeed = sprintSpeed;
         else
             currentMoveSpeed = walkSpeed;
@@ -467,11 +537,11 @@ public class UltraKillRealistic : MonoBehaviour
         
         if (isGrounded)
         {
-            if (moveInput.magnitude > 0.1f)
+            if (moveInput.magnitude > 0.1f && !isJumping)
             {
                 rb.velocity = new Vector3(moveDirection.x * currentMoveSpeed, rb.velocity.y, moveDirection.z * currentMoveSpeed);
             }
-            else
+            else if (!isJumping)
             {
                 rb.velocity = new Vector3(0, rb.velocity.y, 0);
             }
@@ -524,10 +594,16 @@ public class UltraKillRealistic : MonoBehaviour
         dashCooldownTimer = dashCooldown;
         dashesLeft--;
         lastDashTime = Time.time;
+        isDashingAirborne = !isGrounded;
         
         Vector3 inputDir = (transform.right * moveInput.x + transform.forward * moveInput.z).normalized;
         dashDir = moveInput.magnitude > 0.1f ? inputDir : transform.forward;
-        rb.velocity = dashDir * dashForce;
+        
+        float dashPower = dashForce;
+        if (isWallSliding)
+            dashPower = dashForce * 1.3f;
+        
+        rb.velocity = dashDir * dashPower;
         
         rb.useGravity = false;
         currentFOV = defaultFOV + fovIncrease * dashFOVMultiplier;
@@ -539,47 +615,33 @@ public class UltraKillRealistic : MonoBehaviour
 
     void CreateDashEffect()
     {
-        if (dashTrailPrefab != null)
-        {
-            currentTrail = Instantiate(dashTrailPrefab, transform.position, transform.rotation);
-            currentTrail.transform.SetParent(transform);
-            
-            TrailRenderer trail = currentTrail.GetComponent<TrailRenderer>();
-            if (trail != null)
-            {
-                trail.startColor = dashColor;
-                trail.endColor = new Color(dashColor.r, dashColor.g, dashColor.b, 0);
-            }
-            
-            Destroy(currentTrail, dashDuration + 0.1f);
-        }
-        
         GameObject flash = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        flash.transform.localScale = Vector3.one * 0.5f;
+        flash.transform.localScale = Vector3.one * 0.6f;
         flash.transform.position = transform.position + Vector3.up * 0.5f;
+        Destroy(flash.GetComponent<Collider>());
         flash.GetComponent<Renderer>().material = new Material(Shader.Find("Standard"));
-        flash.GetComponent<Renderer>().material.color = dashColor;
+        flash.GetComponent<Renderer>().material.color = Color.cyan;
         flash.GetComponent<Renderer>().material.EnableKeyword("_EMISSION");
-        flash.GetComponent<Renderer>().material.SetColor("_EmissionColor", dashColor);
-        Destroy(flash, 0.1f);
+        flash.GetComponent<Renderer>().material.SetColor("_EmissionColor", Color.cyan);
+        Destroy(flash, 0.08f);
         
         GameObject lightObj = new GameObject("DashLight");
         Light light = lightObj.AddComponent<Light>();
         light.type = LightType.Point;
-        light.intensity = 5f;
-        light.range = 4f;
-        light.color = dashColor;
+        light.intensity = 6f;
+        light.range = 5f;
+        light.color = Color.cyan;
         lightObj.transform.position = transform.position;
-        Destroy(lightObj, 0.15f);
+        Destroy(lightObj, 0.12f);
         
-        Vector3 shake = new Vector3(Random.Range(-0.3f, 0.3f), Random.Range(-0.2f, 0.2f), 0);
+        Vector3 shake = new Vector3(Random.Range(-0.4f, 0.4f), Random.Range(-0.3f, 0.3f), 0);
         playerCamera.transform.localPosition += shake;
         Invoke(nameof(ResetCameraShake), 0.08f);
     }
 
     void ResetDash()
     {
-        if (isGrounded || dashCooldownTimer <= 0)
+        if (isGrounded)
             dashesLeft = maxDashes;
     }
 
@@ -590,6 +652,16 @@ public class UltraKillRealistic : MonoBehaviour
 
     void DashMovement()
     {
+        if (isDashingAirborne)
+        {
+            Vector3 inputDir = (transform.right * moveInput.x + transform.forward * moveInput.z).normalized;
+            if (moveInput.magnitude > 0.1f)
+            {
+                Vector3 airControlDir = Vector3.Lerp(dashDir, inputDir, dashAirControl * Time.deltaTime * 10f);
+                dashDir = airControlDir.normalized;
+            }
+        }
+        
         rb.velocity = dashDir * dashForce;
         
         dashTimer -= Time.fixedDeltaTime;
@@ -597,6 +669,11 @@ public class UltraKillRealistic : MonoBehaviour
         {
             isDashing = false;
             rb.useGravity = true;
+            
+            if (!isGrounded && rb.velocity.y < 0)
+            {
+                rb.velocity = new Vector3(rb.velocity.x, Mathf.Max(rb.velocity.y, -5f), rb.velocity.z);
+            }
         }
     }
 
@@ -621,130 +698,26 @@ public class UltraKillRealistic : MonoBehaviour
         
         if (slideCooldownTimer > 0)
             slideCooldownTimer -= Time.deltaTime;
+        
+        if (coyoteTimer > 0)
+            coyoteTimer -= Time.deltaTime;
+        
+        if (jumpBufferTimer > 0)
+            jumpBufferTimer -= Time.deltaTime;
     }
 
-    void OnGUI()
+    public int GetCurrentHealth()
     {
-        GUIStyle bigFont = new GUIStyle();
-        bigFont.fontSize = 40;
-        bigFont.fontStyle = FontStyle.Bold;
-        
-        GUIStyle style = new GUIStyle();
-        style.fontSize = 26;
-        style.fontStyle = FontStyle.Bold;
-        
-        GUIStyle smallStyle = new GUIStyle();
-        smallStyle.fontSize = 18;
-        smallStyle.fontStyle = FontStyle.Bold;
-        
-        float speedKmh = currentSpeed * 3.6f;
-        
-        if (isDashing)
-            bigFont.normal.textColor = Color.cyan;
-        else if (isSliding)
-            bigFont.normal.textColor = Color.yellow;
-        else if (isWallSliding)
-            bigFont.normal.textColor = Color.magenta;
-        else if (isSprinting)
-            bigFont.normal.textColor = Color.red;
-        else if (currentSpeed > walkSpeed)
-            bigFont.normal.textColor = new Color(1f, 0.5f, 0f);
-        else
-            bigFont.normal.textColor = Color.white;
-        
-        GUI.Label(new Rect(20, 20, 350, 60), $"{speedKmh:F0} KM/H", bigFont);
-        
-        style.normal.textColor = new Color(1f, 0.8f, 0.2f);
-        GUI.Label(new Rect(20, 70, 350, 40), $"鈿� {currentSpeed:F0} / {currentMoveSpeed:F0} 鈿�", style);
-        
-        string state = "NORMAL";
-        Color stateColor = Color.white;
-        
-        if (isDashing)
-        {
-            state = "D A S H";
-            stateColor = Color.cyan;
-        }
-        else if (isSliding)
-        {
-            state = "S L I D E";
-            stateColor = Color.yellow;
-        }
-        else if (isWallSliding)
-        {
-            state = "W A L L   S L I D E";
-            stateColor = Color.magenta;
-        }
-        else if (isSprinting)
-        {
-            state = "S P R I N T";
-            stateColor = Color.red;
-        }
-        else if (!isGrounded)
-        {
-            state = "A I R B O R N E";
-            stateColor = new Color(0.4f, 0.8f, 1f);
-        }
-        
-        style.normal.textColor = stateColor;
-        GUI.Label(new Rect(20, 115, 400, 35), state, style);
-        
-        float styleValue = 0;
-        for (int i = 0; i < styleRank.Length; i++)
-            styleValue += styleRank[i];
-        
-        string rankText = "";
-        if (styleValue > 80) rankText = "ULTRAKILL";
-        else if (styleValue > 60) rankText = "SICK";
-        else if (styleValue > 40) rankText = "BRUTAL";
-        else if (styleValue > 20) rankText = "STYLISH";
-        else rankText = "BASIC";
-        
-        style.normal.textColor = new Color(1f, 0.9f, 0.3f);
-        GUI.Label(new Rect(20, 155, 350, 35), $"STYLE: {rankText} x{styleMultiplier:F1}", style);
-        
-        smallStyle.normal.textColor = new Color(0.7f, 0.7f, 0.7f);
-        
-        for (int i = 0; i < maxDashes; i++)
-        {
-            Color dashColorUI = (i < dashesLeft) ? Color.cyan : new Color(0.3f, 0.3f, 0.3f);
-            smallStyle.normal.textColor = dashColorUI;
-            GUI.Label(new Rect(20 + i * 35, 205, 30, 30), "鉁�", smallStyle);
-        }
-        
-        smallStyle.normal.textColor = Color.white;
-        GUI.Label(new Rect(20, 235, 200, 25), $"JUMPS: {airJumpsLeft}/{maxAirJumps}", smallStyle);
-        
-        if (dashCooldownTimer > 0)
-        {
-            float cdPercent = dashCooldownTimer / dashCooldown;
-            GUI.Box(new Rect(20, 275, 250, 6), "");
-            GUI.Box(new Rect(20, 275, 250 * (1 - cdPercent), 6), "");
-            smallStyle.normal.textColor = new Color(0.5f, 0.8f, 1f);
-            GUI.Label(new Rect(20, 265, 300, 25), $"DASH: {dashCooldownTimer:F1}s", smallStyle);
-        }
-        
-        smallStyle.normal.textColor = isGrounded ? Color.green : new Color(1f, 0.5f, 0f);
-        GUI.Label(new Rect(20, 295, 200, 25), isGrounded ? "馃煝 ON GROUND" : "馃煚 IN AIR", smallStyle);
-        
-        if (isWallSliding)
-        {
-            smallStyle.normal.textColor = Color.magenta;
-            smallStyle.fontSize = 20;
-            GUI.Label(new Rect(Screen.width / 2 - 150, Screen.height - 120, 300, 40), "馃敟 WALL SLIDE 鈫� SPACE TO BOUNCE! 馃敟", smallStyle);
-            smallStyle.fontSize = 18;
-        }
-        
-        if (dashesLeft < maxDashes && !isDashing && dashCooldownTimer <= 0 && isGrounded)
-        {
-            smallStyle.normal.textColor = Color.green;
-            smallStyle.fontSize = 14;
-            GUI.Label(new Rect(20, Screen.height - 100, 250, 25), "鉁� DASHES RESTORED! 鉁�", smallStyle);
-        }
-        
-        smallStyle.fontSize = 14;
-        smallStyle.normal.textColor = new Color(0.6f, 0.6f, 0.6f);
-        GUI.Label(new Rect(20, Screen.height - 60, 700, 25), 
-            "WASD | SHIFT Sprint | SPACE Jump/Wall Jump | Q Dash | CTRL Slide | 馃敟 DASH HAS TRAIL & LIGHT EFFECTS 馃敟", smallStyle);
+        return currentHealth;
+    }
+
+    public int GetMaxHealth()
+    {
+        return maxHealth;
+    }
+
+    public bool IsDead()
+    {
+        return isDead;
     }
 }

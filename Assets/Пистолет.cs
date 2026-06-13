@@ -10,7 +10,7 @@ public class Pistol : MonoBehaviour
     public int maxAmmo = 12;
     public float reloadTime = 1.5f;
     public float bulletLifetime = 2f;
-    public float bulletDamage = 10f;
+    public float bulletDamage = 25f;
     public float bulletSize = 0.15f;
     public Color bulletColor = Color.yellow;
 
@@ -66,7 +66,6 @@ public class Pistol : MonoBehaviour
         nextFireTime = Time.time + fireRate;
         currentAmmo--;
         
-        // ОТДАЧА
         if (playerCamera != null)
         {
             Vector3 recoil = new Vector3(Random.Range(-recoilAmount, recoilAmount) / 10f, 
@@ -75,10 +74,7 @@ public class Pistol : MonoBehaviour
             Invoke(nameof(ResetCameraPosition), 0.05f);
         }
         
-        // ВСПЫШКА НА ДУЛЕ
         CreateMuzzleFlash();
-        
-        // СОЗДАНИЕ ПУЛИ
         CreateBullet();
         
         Debug.Log($"SHOT! Ammo: {currentAmmo}/{maxAmmo}");
@@ -88,13 +84,13 @@ public class Pistol : MonoBehaviour
     {
         if (firePoint == null) return;
         
-        // СОЗДАЕМ СФЕРУ (КРУЖОК) ДЛЯ ПУЛИ
         GameObject bullet = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         bullet.transform.localScale = Vector3.one * bulletSize;
         bullet.transform.position = firePoint.position;
         bullet.transform.rotation = Quaternion.identity;
         
-        // ЦВЕТ ПУЛИ
+        bullet.tag = "Bullet";
+        
         Renderer renderer = bullet.GetComponent<Renderer>();
         if (renderer != null)
         {
@@ -104,18 +100,15 @@ public class Pistol : MonoBehaviour
             renderer.material.SetColor("_EmissionColor", bulletColor);
         }
         
-        // ФИЗИКА ПУЛИ
         Rigidbody rb = bullet.AddComponent<Rigidbody>();
         rb.useGravity = false;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         rb.velocity = firePoint.forward * bulletSpeed;
         
-        // ДОБАВЛЯЕМ КОМПОНЕНТ ПУЛИ
         BulletComponent bulletScript = bullet.AddComponent<BulletComponent>();
         bulletScript.damage = bulletDamage;
         bulletScript.lifetime = bulletLifetime;
         
-        // УДАЛЯЕМ ЧЕРЕЗ ВРЕМЯ
         Destroy(bullet, bulletLifetime);
     }
 
@@ -136,7 +129,6 @@ public class Pistol : MonoBehaviour
         
         Destroy(flash, 0.05f);
         
-        // ВРЕМЕННЫЙ СВЕТ
         GameObject lightObj = new GameObject("FlashLight");
         Light light = lightObj.AddComponent<Light>();
         light.type = LightType.Point;
@@ -177,7 +169,6 @@ public class Pistol : MonoBehaviour
         style.fontSize = 28;
         style.fontStyle = FontStyle.Bold;
         
-        // АММУНИЦИЯ
         if (isReloading)
         {
             style.normal.textColor = Color.yellow;
@@ -189,7 +180,6 @@ public class Pistol : MonoBehaviour
             GUI.Label(new Rect(Screen.width - 180, Screen.height - 80, 180, 50), $"{currentAmmo} / {maxAmmo}", style);
         }
         
-        // ПОДСКАЗКА
         GUIStyle smallStyle = new GUIStyle();
         smallStyle.fontSize = 14;
         smallStyle.normal.textColor = Color.gray;
@@ -197,10 +187,9 @@ public class Pistol : MonoBehaviour
     }
 }
 
-// ============== КОМПОНЕНТ ПУЛИ ==============
 public class BulletComponent : MonoBehaviour
 {
-    public float damage = 10f;
+    public float damage = 25f;
     public float lifetime = 2f;
     
     void Start()
@@ -210,7 +199,6 @@ public class BulletComponent : MonoBehaviour
     
     void OnCollisionEnter(Collision collision)
     {
-        // ЭФФЕКТ ПОПАДАНИЯ
         GameObject hitMarker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         hitMarker.transform.localScale = Vector3.one * 0.1f;
         hitMarker.transform.position = transform.position;
@@ -226,17 +214,16 @@ public class BulletComponent : MonoBehaviour
         
         Destroy(hitMarker, 0.1f);
         
-        // ОТБРАСЫВАЕМ КУБ (ЕСЛИ ЕСТЬ)
-        if (collision.gameObject.CompareTag("Destructible") || collision.gameObject.GetComponent<Rigidbody>() != null)
+        if (collision.gameObject.CompareTag("Enemy"))
         {
-            Rigidbody rb = collision.gameObject.GetComponent<Rigidbody>();
-            if (rb != null)
+            BasicEnemy enemy = collision.gameObject.GetComponent<BasicEnemy>();
+            if (enemy != null)
             {
-                rb.AddForce(transform.forward * 300f);
+                enemy.TakeDamage(damage);
+                Debug.Log($"Пуля попала во врага! Урон: {damage}");
             }
         }
         
-        // КОРОТКАЯ ВСПЫШКА
         GameObject flash = new GameObject("HitFlash");
         Light light = flash.AddComponent<Light>();
         light.intensity = 2f;
